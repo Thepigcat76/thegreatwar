@@ -1,0 +1,11 @@
+# Netlify builds and publishes the game on every push to the production branch.
+# Only index.html is published, not the sources.
+[build]
+  command = "python3 build.py && mkdir -p dist && cp index.html dist/"
+  publish = "dist"
+
+# Always check for a new version, so players get updates straight away.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

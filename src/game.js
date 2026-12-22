@@ -6,7 +6,7 @@ const POW={
  BG:{n:'Bulgaria',c:'#9a8f2a',f:'C',minor:1},RO:{n:'Romania',c:'#d48ab0',f:'E',minor:1}};
 const MAJORS=['IL','GB','FR','RU','DE','AH','OT'];
 const BLURB={IL:'Industrial Levant power. Hold the line against the Ottomans and strike north.',GB:'Wealthy island empire, guarding Egypt and the Channel.',FR:'Stop the German attack on Paris.',RU:'Vast and slow. Two fronts and revolution looming.',DE:'Strongest army, fighting on two fronts. A tougher start.',AH:'Squeezed between Serbia, Russia and soon Italy. A tougher start.',OT:'Huge empire pressed by Russia, Britain and Israel. A tougher start.'};
-const Q={DE:1.7,GB:.95,FR:1.0,IL:1.15,AH:1.25,OT:1.2,RU:.8,BE:.9,SR:1,IT:.8,BG:1.05,RO:.8};
+const Q={DE:1.7,GB:.95,FR:1.0,IL:1.15,AH:1.25,OT:1.2,RU:.75,BE:.9,SR:1,IT:.8,BG:1.05,RO:.8};
 const ORDER=['DE','FR','GB','AH','RU','BE','SR','OT','IL','IT','BG','RO'];
 const NEUTRAL='#c4bca9';
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -20,7 +20,7 @@ const TR={
  FR:{fort:.5,def:1.1,up:8,adv:['Fortress France','Trenches cost half; defenders +10%'],dis:['Bled white','Upkeep is 1 gold per 8 divisions'],
      sp:{n:'They Shall Not Pass',d:'Until your next turn, all your provinces defend 50% harder',cd:6}},
  RU:{rc:2,free:1,tech:1.3,adv:['Russian Steamroller','Divisions cost 2 gold; +1 free division every turn'],dis:['Backward and badly led','Weak troops; research costs 30% more'],
-     sp:{n:'Brusilov Offensive',d:'This turn your attacks are 40% stronger',cd:7}},
+     sp:{n:'Brusilov Offensive',d:'This turn your attacks are 25% stronger',cd:7}},
  DE:{start:{art:1},adv:['Great General Staff','Best troops in Europe; starts with Artillery 1'],dis:['Blockaded','The Royal Navy cuts income 15% from late 1914'],
      sp:{n:'Stormtroopers',d:'This turn your attacks are 20% stronger and ignore 2 trench levels',cd:6}},
  AH:{def:1.15,atk:.9,adv:['Alpine fortresses','Defenders +15%'],dis:['Empire of many peoples','Attacks 10% weaker'],
@@ -59,7 +59,7 @@ const MODES={war:{n:'Great War',d:'The Entente against the Central Powers, with 
     troops:{K:1.3,O:1.2},inc:{K:1.4,O:1.35}, // starting troops and income per side, tuned with AI-only games
 
     pow:{IT:{n:'Vatican',minor:0}},majors:['IT'],
-    tr:{IT:{inc:1.2,start:{navy:2},adv:["Peter's Pence",'+20% income from the faithful; starts with Navy 2'],dis:['Few soldiers','Weak troops, like the Italian army they came from'],
+    tr:{IT:{inc:1.25,start:{navy:2},adv:["Peter's Pence",'+25% income from the faithful; starts with Navy 2'],dis:['Few soldiers','Weak troops, like the Italian army they came from'],
       sp:{n:'Crusade',d:'This turn attacks by you and all your allies are 25% stronger',cd:8}},IL:{start:{navy:2}},AH:{sp:{n:'Call on Rome',d:'6 papal divisions arrive in the selected province',cd:8,target:1}},DE:{dis:['Blockaded','The Catholic fleets cut income 15% from late 1914']}}}};
 const TR0={...TR},POW0={...POW},MAJORS0=[...MAJORS];let modePick='war';
 const sideOf=(p,m)=>MODES[m]?.side?.[p]??POW[p]?.f;
@@ -86,7 +86,7 @@ const TECH=[
  {k:'arms',n:'Weapons industry',max:3,d:'+1 free division at your capital every turn'},
  {k:'mg',n:'Machine guns',max:3,d:'All your defenders +10%'},
  {k:'navy',n:'Navy',max:3,d:'Land troops on coasts in the same sea; +80 range per level'},
- {k:'air',n:'Aircraft',max:2,from:6,d:'Attack and defence +7%; 2 flights a turn, each carrying up to 3 troops deep behind enemy lines'},
+ {k:'air',n:'Aircraft',max:2,from:6,d:'Attack and defence +7%; 2 flights a turn, each carrying up to 3 troops deep behind enemy lines and ignoring trenches'},
  {k:'tank',n:'Tanks',max:2,from:24,d:'Attack +15% and ignore 1 trench level'}];
 const tl=(p,k)=>S.tech?.[p]?.[k]||0;
 const tcost=(k,l,p)=>Math.round((20+10*l+(k==='tank'?10:0))*(TR[p]?.tech??1));
@@ -102,7 +102,9 @@ function supplied(o){const P=S.prov,src=[];P.forEach((x,i)=>{if(x.o===o&&PROV[i]
   return seen}
 const cut=i=>{const o=S.prov[i].o;return act(o)&&!supplied(o).has(i)};
 function cutSet(){const r=new Set(),c={};S.prov.forEach((x,i)=>{if(!act(x.o))return;c[x.o]=c[x.o]||supplied(x.o);if(!c[x.o].has(i))r.add(i)});return r}
-const defE=(i,p)=>{const x=S.prov[i],f=Math.max(0,x.f-(p?Math.max(tl(p,'tank'),bf(p,'ign')):0));return (hostile(x.o)?DF().cmb:1)*TERR[terr(i)].d*(p?1/TERR[terr(i)].a:1)*(cut(i)?(TR[x.o]?.cut??.6):1)*1.8*Q[x.o]*(TR[x.o]?.def??1)*bf(x.o,'def')*(1+.15*f)*(PROV[i][7]?1.3:1)*(1+.1*tl(x.o,'mg'))*(1+.07*tl(x.o,'air'))};
+// Trenches: TRENCH defence per level. Attacks by air land behind them and ignore them completely.
+const TRENCH=.1;
+const defE=(i,p,nav)=>{const x=S.prov[i],f=nav==='air'?0:Math.max(0,x.f-(p?Math.max(tl(p,'tank'),bf(p,'ign')):0));return (hostile(x.o)?DF().cmb:1)*TERR[terr(i)].d*(p?1/TERR[terr(i)].a:1)*(cut(i)?(TR[x.o]?.cut??.6):1)*1.8*Q[x.o]*(TR[x.o]?.def??1)*bf(x.o,'def')*(1+TRENCH*f)*(PROV[i][7]?1.3:1)*(1+.1*tl(x.o,'mg'))*(1+.07*tl(x.o,'air'))};
 function fight(a,d,ae,de,tr){const a0=a;let r=0;while(a>0&&d>0&&r<400){r++;if(Math.random()<ae/(ae+de)){d--;tr&&tr.push(1)}else{a--;tr&&tr.push(0)}if(a<=a0*.35&&d>0)break}return[a,d]}
 // Exact chance that fight() is won: the defender must lose all d before the attacker loses L (falls to 35% and retreats).
 function winP(a,d,p){const L=a-Math.floor(a*.35);let t=p**d,w=0;for(let k=0;k<L;k++){w+=t;t*=(d+k)/(k+1)*(1-p)}return Math.min(1,w)}
@@ -115,7 +117,7 @@ const airLeft=p=>Math.max(0,2*tl(p,'air')-(S.flights?.[p]||0));
 const shotP=(p,j)=>{const o=S.prov[j].o;return o===p?0:Math.max(.1,.2+.1*tl(o,'air')-.05*(tl(p,'air')-1))};
 function airTargets(s){const p=S.prov[s].o,R=airRange(p),a=M.site[s];
   return PROV.map((_,j)=>j).filter(j=>j!==s&&(S.prov[j].o===p||enemy(p,S.prov[j].o))&&Math.hypot(M.site[j][0]-a[0],M.site[j][1]-a[1])<=R)}
-function odds(a,i,p,nav){const d=S.prov[i].t,up=nav==='air'?1-shotP(p,i):1;if(a<=0)return 0;if(d<=0)return up;const ae=atkE(p)*wayF(p,i,nav),de=defE(i,p);return up*winP(a,d,ae/(ae+de))}
+function odds(a,i,p,nav){const d=S.prov[i].t,up=nav==='air'?1-shotP(p,i):1;if(a<=0)return 0;if(d<=0)return up;const ae=atkE(p)*wayF(p,i,nav),de=defE(i,p,nav);return up*winP(a,d,ae/(ae+de))}
 const oddsCol=o=>o>=.65?'var(--good)':o>=.4?'var(--amber)':'var(--bad)';
 const oddsWord=o=>o>=.9?'Almost certain':o>=.65?'Likely win':o>=.4?'Even fight':o>=.15?'Unlikely':'Hopeless';
 
@@ -161,7 +163,7 @@ function move(p,from,to,n,nav){
   const A=S.prov[from],D=S.prov[to];if(n<=0||n>Math.min(A.r,A.t))return null;
   A.t-=n;A.r-=n;const air=nav==='air';if(air)(S.flights||={})[p]=(S.flights[p]||0)+1;
   if(D.o===p){D.t+=n;return{type:'move'}}
-  const wasCut=cut(to),def=D.o,d0=D.t,fort=D.f,shot=air&&Math.random()<shotP(p,to),tr=[],[a,d]=shot?[0,d0]:fight(n,d0,atkE(p)*wayF(p,to,nav),defE(to,p),tr);
+  const wasCut=cut(to),def=D.o,d0=D.t,fort=D.f,shot=air&&Math.random()<shotP(p,to),tr=[],[a,d]=shot?[0,d0]:fight(n,d0,atkE(p)*wayF(p,to,nav),defE(to,p,nav),tr);
   const res={k:'battle',type:'battle',p,def,from,to,a0:n,d0,fort,lostA:n-a,lostD:d0-d,won:!shot&&d<=0,shot,tr,cut:wasCut,nav:nav||false};
   if(res.won){D.o=p;D.t=a;D.r=0;D.f=Math.max(0,D.f-1)}else{D.t=d;D.r=Math.min(D.r,d);A.t+=a}
   A.r=Math.max(0,Math.min(A.r,A.t));
@@ -178,7 +180,7 @@ const spReady=p=>TR[p]?.sp&&act(p)&&S.turn>=(S.sp?.[p]??0);
 function useSP(p,target){
   const sp=TR[p].sp,t=S.turn;S.sp=S.sp||{};S.buff=S.buff||{};S.sp[p]=t+sp.cd;
   if(p==='IL')S.buff[p]={atk:1.5,ign:9,until:t};
-  if(p==='RU')S.buff[p]={atk:1.4,until:t};
+  if(p==='RU')S.buff[p]={atk:1.25,until:t};
   if(p==='DE')S.buff[p]={atk:1.2,ign:2,until:t};
   if(p==='FR')S.buff[p]={def:1.5,until:p===S.me?t:t+1};
   // Crusade also covers allies; `by` marks a buff that came from someone else's superpower.
@@ -324,10 +326,10 @@ async function endTurn(){
   if(!S.over){S.turn++;S.flights={};events();for(const p in POW)if(act(p)){S.gold[p]+=income(p);const n=tl(p,'arms')+(TR[p]?.free||0);if(n){const c=owned(p).sort((x,y)=>(PROV[y][7]&&PROV[y][4]===p)-(PROV[x][7]&&PROV[x][4]===p)||(PROV[y][5]||0)-(PROV[x][5]||0))[0];if(c!==undefined)S.prov[c].t+=n}}S.prov.forEach(x=>x.r=x.t);checkEnd()}
   const myF=fac(S.me);let extra=0;
   const show=rec.filter(e=>e.k==='surr'||(e.k==='sp'&&e.p!==S.me)||e.def===S.me||((e.won&&(fac(e.p)===myF||fac(e.def)===myF))&&extra++<8));
-  V=before;render();showMap();
+  V=before;render();
   if(show.length){
     await banner('Enemy turn',`${show.filter(e=>e.def===S.me).length?'Your provinces are under attack!':'Watch the fronts move'}`,'#e06055',1100);
-    for(const e of show){if(skip)break;if(e.k==='battle')await mapBattle(e);else if(e.k==='sp'){if(TR[e.p].sp.target){ensureVisible(e.target);flash(e.target)}await banner(`${POW[e.p].n}: ${TR[e.p].sp.n}!`,TR[e.p].sp.d,POW[e.p].c,1700)}else{applySurr(e);render();await banner(`${POW[e.def].n} surrenders!`,shareText(e),POW[e.def].c,1800)}}
+    for(const e of show){if(skip)break;if(e.k==='battle')await mapBattle(e);else if(e.k==='sp')await showSP(e.p,e.target,`${POW[e.p].n}: ${TR[e.p].sp.n}!`,1900);else{applySurr(e);render();await banner(`${POW[e.def].n} surrenders!`,shareText(e),POW[e.def].c,1800)}}
   }
   V=null;render();
   if(S.over){busy=false;phase='';render();showEnd();return}
@@ -367,6 +369,43 @@ async function banner(t,s,c,ms){
   b.classList.add('on');await sleep(ms);b.classList.remove('on');await sleep(200);
 }
 
+// Superpower effects on the map, one per kind of power. Each returns SVG for #gFx; .sfx classes animate it, --d is the start delay.
+const SPFX={
+  // Space Laser: beams from orbit burn the enemy front
+  IL:c=>c.foes.slice(0,8).map(([,j],k)=>{const[x,y]=M.site[j],d=k*.12;return `<g class="sfx beam" style="--d:${d}s"><rect x="${x-7}" y="${y-1200}" width="14" height="1200" fill="#4fe3ff" opacity=".35"/><rect x="${x-2.5}" y="${y-1200}" width="5" height="1200" fill="#eaffff"/></g>`+burst(x,y,20,'#4fe3ff',d+.2)+burst(x,y,10,'#fff',d+.3)}).join(''),
+  // Brusilov Offensive: rolling artillery barrage along the front
+  RU:c=>c.foes.slice(0,12).map(([,j],k)=>[[-9,-5],[8,3],[-1,9]].map(([ox,oy],n)=>{const x=M.site[j][0]+ox,y=M.site[j][1]+oy,d=(k%6)*.08+n*.22;return `<line class="sfx shell" style="--d:${d}s" x1="${x+26}" y1="${y-70}" x2="${x+20}" y2="${y-54}" stroke="#ffe9b0" stroke-width="2.5" stroke-linecap="round"/>`+burst(x,y,12,'#ff7a2a',d+.28)+burst(x,y,6,'#ffe08a',d+.3)}).join('')).join(''),
+  // Stormtroopers: gas clouds and quick thrusts over the front
+  DE:c=>c.foes.slice(0,8).map(([i,j],k)=>{const[x,y]=M.site[j];return [[-10,2,13],[9,-4,14],[1,8,11]].map(([ox,oy,r],n)=>`<circle class="sfx gas" style="--d:${k*.07+n*.12}s" cx="${x+ox}" cy="${y+oy}" r="${r}" fill="#b9c95a"/>`).join('')+arrow(M.site[i],M.site[j],c.col,true)}).join(''),
+  // They Shall Not Pass: a shield rises over every province
+  FR:c=>c.own.map((i,k)=>{const[x,y]=M.site[i];return `<path class="sfx glow" style="--d:0s" d="${M.shape[i]}" fill="#cfe2ff"/><path class="sfx rise" style="--d:${.1+k%8*.06}s" d="M${x-9},${y-10}Q${x-4},${y-10} ${x},${y-14}Q${x+4},${y-10} ${x+9},${y-10}V${y}Q${x+8},${y+8} ${x},${y+12}Q${x-8},${y+8} ${x-9},${y}Z" fill="#4f78c9" stroke="#fff" stroke-width="1.8"/>`}).join(''),
+  // Imperial Levy: a convoy sails in from the Atlantic to the nearest port, then marches on
+  GB:c=>{const[x,y]=M.site[c.target],port=[...M.coast].sort((a,b)=>dist2(a,c.target)-dist2(b,c.target))[0]??c.target,[px,py]=M.site[port];
+    return [0,1,2].map(k=>`<use class="sfx sail" style="--d:${k*.16}s;--dx:-170px;--dy:-24px" href="#ship" x="${px-11-k*13}" y="${py-11+(k-1)*12}" width="22" height="22"/>`).join('')+(port!==c.target?`<g class="sfx pops" style="--d:.8s">${arrow([px,py],[x,y],c.col,false)}</g>`:'')+plus(x,y,8,c.col,1)},
+  // Call on Berlin / Rome: allied columns march in from that capital
+  AH:c=>{const faith=S.mode==='faith',from=M.site[M.id[faith?'rom':'ber']],[x,y]=M.site[c.target],col=POW[faith?'IT':'DE'].c;
+    return arrow(from,[x,y],col,true)+[0,1,2,3,4,5].map(k=>`<rect class="sfx sail" style="--d:${k*.1}s;--dx:${from[0]-x}px;--dy:${from[1]-y}px" x="${x-5}" y="${y-4}" width="10" height="8" rx="2" fill="${col}" stroke="#fff"/>`).join('')+plus(x,y,6,col,1)},
+  // Holy War: crescents rise and every province gains a division
+  OT:c=>c.own.map((i,k)=>{const[x,y]=M.site[i],d=k%9*.06;return ring(x,y,c.col,d)+`<path class="sfx rise" style="--d:${d}s" d="M${x+4},${y-25}a8,8 0 1 0 0,14a6.4,6.4 0 1 1 0,-14Z" fill="#ffe27a" stroke="#4a3500" stroke-width=".8"/>`+plus(x,y+18,1,c.col,d+.3)}).join(''),
+  // Crusade: light from the papal capital, and a cross over every allied capital
+  IT:c=>{const cap=i=>PROV[i][7]&&(c.P[i].o===c.p||ally(c.p,c.P[i].o)),caps=PROV.map((_,i)=>i).filter(cap),[x,y]=M.site[c.own.find(i=>PROV[i][7])??c.own[0]];
+    return `<g class="sfx rays">${Array.from({length:12},(_,k)=>`<path d="M${x},${y}L${x-9},${y-150}L${x+9},${y-150}Z" transform="rotate(${k*30} ${x} ${y})" fill="#ffe27a" opacity=".4"/>`).join('')}</g>`+caps.map((i,k)=>{const[a,b]=M.site[i],d=.15+k*.1;return ring(a,b,'#ffe27a',d)+`<path class="sfx rise" style="--d:${d}s" d="M${a-2.5},${b-28}h5v7h7v5h-7v14h-5v-14h-7v-5h7Z" fill="#fff6d0" stroke="#a87a1c" stroke-width="1.2"/>`}).join('')}};
+const burst=(x,y,r,c,d)=>`<circle class="sfx burst" style="--d:${d}s" cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+const ring=(x,y,c,d)=>`<circle class="sfx burst" style="--d:${d}s" cx="${x}" cy="${y}" r="16" fill="none" stroke="${c}" stroke-width="4"/>`;
+const plus=(x,y,n,c,d)=>`<g class="sfx pops" style="--d:${d}s"><rect x="${x-13}" y="${y-29}" width="26" height="16" rx="8" fill="${c}" stroke="#fff"/><text x="${x}" y="${y-21}" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700" fill="#fff">+${n}</text></g>`;
+const dist2=(a,b)=>(M.site[a][0]-M.site[b][0])**2+(M.site[a][1]-M.site[b][1])**2;
+// Plays p's superpower effect with its banner at the top or bottom of the map, away from the effect.
+async function showSP(p,target,title,ms){
+  const P=V||S.prov,own=P.map((x,i)=>x.o===p?i:-1).filter(i=>i>=0),seen=new Set(),foes=[],fx=$('gFx'),b=$('banner'),sp=TR[p].sp;
+  for(const i of own)for(const j of M.adj[i])if(enemy(p,P[j].o)&&!seen.has(j)){seen.add(j);foes.push([i,j])}
+  if(sp.target&&target>=0)centerOn(target);
+  else{const at=foes.length?foes.map(f=>f[1]):own,inView=i=>{const[x,y]=M.site[i];return x>vb.x&&x<vb.x+vb.w&&y>vb.y&&y<vb.y+vb.h};if(at.length&&!at.some(inView))centerOn(at[0])}
+  fx.innerHTML=anim&&own.length?SPFX[p]?.({p,P,own,foes,target,col:POW[p].c})??'':'';
+  const hit=sp.target&&target>=0?[target]:foes.length&&p!=='FR'&&p!=='OT'&&p!=='IT'?foes.map(f=>f[1]):own,
+    ys=hit.map(i=>M.site[i][1]).filter(y=>y>vb.y&&y<vb.y+vb.h),side=ys.reduce((s,y)=>s+y,0)/(ys.length||1)<vb.y+vb.h*.55?'bot':'top';
+  b.classList.add(side);await banner(title,sp.d,p===S.me?'#d2a64e':POW[p].c,ms);b.classList.remove(side);fx.innerHTML='';
+}
+
 // ================= PLAYER ACTIONS =================
 async function order(from,to){
   if(busy||S.over)return;
@@ -374,7 +413,7 @@ async function order(from,to){
   const name=PROV[to][1],def=S.prov[to].o,nav=via(from,to);
   if(ally(S.me,def)){if(!await confirmWar(def,n,to,nav))return;const bt=betrayed();if(!bt.includes(def))bt.push(def);S.feud[fkey(S.me,def)]=true;log(`You declared war on your former ally, the ${POW[def].n}.`,'bad');checkOutcast();S.confirm=to}
   if(def!==S.me){const od=odds(n,to,S.me,nav);if(od<.25&&S.confirm!==to){S.confirm=to;toast(`Only ${Math.round(od*100)}% chance to win. Recruit first, or click again to attack anyway.`);return}}
-  S.confirm=-1;showMap();
+  S.confirm=-1;
   const r=move(S.me,from,to,n,nav);if(!r)return;
   if(r.type==='move'){
     const m=`Moved ${n} division${n>1?'s':''} to ${name}.`;log(m,'');(S.undo||=[]).push({from:PROV[from][0],to:PROV[to][0],n,m,air:nav==='air'});
@@ -435,7 +474,7 @@ function battleModal(r,from,to){
     const bx=$('battle'),cA=POW[r.p].c,cD=POW[r.def].c;
     const uA=Math.max(1,Math.ceil(r.a0/36)),uD=Math.max(1,Math.ceil(Math.max(r.d0,1)/36));
     const pips=(n,u)=>Array.from({length:Math.ceil(n/u)},()=>'<i></i>').join('');
-    bx.innerHTML=`<div class="bm" id="bmBox"><div class="ttl">Battle of ${PROV[to][1]}</div><div class="sub">${PROV[from][1]} attacks${terr(to)!=='P'?` · ${TERR[terr(to)].n.toLowerCase()} (${TERR[terr(to)].e.toLowerCase()})`:''}${r.nav==='air'?' · <span style="color:#9fc6d8">by air</span>':r.nav?' · <span style="color:#9fc6d8">landing from the sea (−30%)</span>':''}${r.fort?` · defenders in trenches (level ${r.fort})`:''}${PROV[to][7]?' · fortress capital':''}${r.cut?' · <span style="color:#ff6a5f">defenders cut off (−40%)</span>':''}</div>
+    bx.innerHTML=`<div class="bm" id="bmBox"><div class="ttl">Battle of ${PROV[to][1]}</div><div class="sub">${PROV[from][1]} attacks${terr(to)!=='P'?` · ${TERR[terr(to)].n.toLowerCase()} (${TERR[terr(to)].e.toLowerCase()})`:''}${r.nav==='air'?' · <span style="color:#9fc6d8">by air</span>':r.nav?' · <span style="color:#9fc6d8">landing from the sea (−30%)</span>':''}${r.fort?r.nav==='air'?' · trenches bypassed':` · defenders in trenches (level ${r.fort})`:''}${PROV[to][7]?' · fortress capital':''}${r.cut?' · <span style="color:#ff6a5f">defenders cut off (−40%)</span>':''}</div>
       <div class="sides"><div class="side"><div class="who"><span class="sw" style="background:${cA}"></span>${POW[r.p].n}</div><div class="num" id="nA">${r.a0}</div><div class="role">attackers</div><div class="pips" id="pA" style="--c:${cA}">${pips(r.a0,uA)}</div></div>
       <div class="vsx">VS</div>
       <div class="side"><div class="who"><span class="sw" style="background:${cD}"></span>${POW[r.def].n}</div><div class="num" id="nD">${r.d0}</div><div class="role">defenders</div><div class="pips" id="pD" style="--c:${cD}">${pips(r.d0,uD)}</div></div></div>
@@ -455,7 +494,6 @@ function battleModal(r,from,to){
     setTimeout(close,anim?4500:2500);
   });
 }
-function showMap(){const r=$('mapWrap').getBoundingClientRect();if(r.top<-20||r.bottom>innerHeight+40&&r.top>innerHeight*.25)$('mapWrap').scrollIntoView({behavior:'smooth',block:'start'})}
 // Your troops as "ready (+next turn)" (recruits, and divisions that already moved or fought); plain total otherwise.
 const waiting=x=>x.o===S.me&&phase!=='enemy'&&!S.over?Math.max(0,x.t-x.r):0;
 const troops=x=>waiting(x)?`${x.r} (+${waiting(x)})`:String(x.t);
@@ -467,9 +505,9 @@ function flash(i){const fx=$('gFx'),b=M.site[i];fx.insertAdjacentHTML('beforeend
 // Player superpower. Targeted ones need a province: without one, enter aiming mode and let the next map click choose it.
 function fireSP(i=-1){
   const me=S.me,sp=TR[me].sp;if(busy||S.over||!spReady(me))return;
-  if(sp.target&&!(i>=0&&S.prov[i].o===me)){aiming=true;render();showMap();return}
+  if(sp.target&&!(i>=0&&S.prov[i].o===me)){aiming=true;render();return}
   aiming=false;useSP(me,i);if(sp.target)S.sel=i;busy=true;phase='start';render();
-  banner(`${sp.n}!`,sp.d,'#d2a64e',1600).then(()=>{busy=false;phase='';if(sp.target)flash(i);render()})}
+  showSP(me,i,`${sp.n}!`,1900).then(()=>{busy=false;phase='';render()})}
 function renderSP(){
   const b=$('spBtn'),me=S.me,sp=TR[me]?.sp;b.hidden=!sp;if(!sp)return;
   const rdy=spReady(me),wait=(S.sp?.[me]??0)-S.turn,bf=S.buff?.[me],on=bf&&!bf.by&&S.turn<=bf.until;
@@ -606,7 +644,7 @@ function renderPane(){
             <h3>2 · Where to?</h3>${nb.length?`<div class="tgt">${nb.map(j=>{const y=S.prov[j];
               if(y.o===me)return `<button class="tc" data-go="${j}" style="--c:${POW[me].c}"><span class="a">Move to ${PROV[j][1]}${sea(j)}</span><span class="chance" style="color:var(--dim)">${y.t} → ${y.t+n}</span></button>`;
               const od=OD[j]??odds(n,j,me,via(s,j));
-              return `<button class="tc" data-go="${j}" style="--c:${POW[y.o].c}"><span class="a">${ally(me,y.o)?'Betray &amp; attack':'Attack'} ${PROV[j][1]}${sea(j)}</span><span class="chance" style="color:${oddsCol(od)}">${Math.round(od*100)}%</span><span class="b">${n} of yours vs ${y.t} ${POW[y.o].n}${y.f?` in trenches (lvl ${y.f})`:''}${PROV[j][7]?', capital':''} · ${oddsWord(od)}${cut(j)?'<br><span class="cutn">✂ Cut off from their capital: defenders −40%</span>':''}${terr(j)!=='P'?`<br><span style="color:#d8c79a">${TERR[terr(j)].n}: ${TERR[terr(j)].e.toLowerCase()}</span>`:''}${ally(me,y.o)?'<br><span class="cutn">⚠ Your ally: attacking declares war on them</span>':''}</span><span class="bar"><i style="width:${od*100}%;background:${oddsCol(od)}"></i></span></button>`}).join('')}</div>`:`<p class="muted">${air?'No enemy provinces in range.':'No neighbours you can enter.'}</p>`}${air?`<p class="muted" style="margin-top:8px">✈ ${more} provinces in range${nb.length?'; the best attacks are listed':''}. Click any striped one on the map, including your own to move troops there safely. If a flight is shot down, everyone aboard is lost.</p>`:''}
+              return `<button class="tc" data-go="${j}" style="--c:${POW[y.o].c}"><span class="a">${ally(me,y.o)?'Betray &amp; attack':'Attack'} ${PROV[j][1]}${sea(j)}</span><span class="chance" style="color:${oddsCol(od)}">${Math.round(od*100)}%</span><span class="b">${n} of yours vs ${y.t} ${POW[y.o].n}${y.f?air?', trenches ignored':` in trenches (lvl ${y.f})`:''}${PROV[j][7]?', capital':''} · ${oddsWord(od)}${cut(j)?'<br><span class="cutn">✂ Cut off from their capital: defenders −40%</span>':''}${terr(j)!=='P'?`<br><span style="color:#d8c79a">${TERR[terr(j)].n}: ${TERR[terr(j)].e.toLowerCase()}</span>`:''}${ally(me,y.o)?'<br><span class="cutn">⚠ Your ally: attacking declares war on them</span>':''}</span><span class="bar"><i style="width:${od*100}%;background:${oddsCol(od)}"></i></span></button>`}).join('')}</div>`:`<p class="muted">${air?'No enemy provinces in range.':'No neighbours you can enter.'}</p>`}${air?`<p class="muted" style="margin-top:8px">✈ ${more} provinces in range${nb.length?'; the best attacks are listed':''}. Click any striped one on the map, including your own to move troops there safely. If a flight is shot down, everyone aboard is lost.</p>`:''}
             ${air?'':(()=>{const nt=navalThreat(me)[s];return nt?`<p class="cutn" style="margin-top:8px">⚓ Enemy fleets can land up to ${Math.round(nt/.7)} troops here.</p>`:''})()}
             ${air?'':M.basin[s].length&&!navRange(me)?'<p class="muted" style="margin-top:8px">⚓ This is a coastal province. Research <b>Navy</b> in the Nation tab to land troops on other coasts.</p>':M.basin[s].length?`<p class="muted" style="margin-top:8px">⚓ Your navy (level ${tl(me,'navy')}) can land troops on coasts in the same sea within range. Landings fight 30% weaker.</p>`:''}
             ${blocked.length?`<div class="tgt" style="margin-top:8px">${blocked.map(j=>{const o=S.prov[j].o;return `<div class="tc off" style="--c:${colOf(o)}"><span class="a">${PROV[j][1]}${sea(j)}</span><span class="chance" style="color:var(--dim)">${act(o)?'Ally':'Neutral'}</span><span class="b">${act(o)?`${POW[o].n} is on your side. You can't attack allies.`:o==='N'?'Neutral country. Armies can\'t enter.':`${POW[o].n} hasn't joined the war yet.`}</span></div>`}).join('')}</div>`:''}</div>`;
@@ -614,7 +652,7 @@ function renderPane(){
         h+=`<div class="card"><h3>Build here</h3><div class="act">
           <button data-a="rec1" ${g<RC(me)?'disabled':''}><b>Recruit 1</b><small>${RC(me)} gold · ready next turn</small></button>
           <button data-a="rec5" ${g<RC(me)*5?'disabled':''}><b>Recruit 5</b><small>${RC(me)*5} gold · ready next turn</small></button>
-          <button class="w" data-a="fort" ${x.f>=3||g<fortCost(x.f,me)?'disabled':''}><b>${x.f>=3?'Trenches at maximum':'Dig trenches (level '+(x.f+1)+')'}</b><small>${x.f>=3?'Defenders here already fight at full strength.':fortCost(x.f,me)+' gold · defenders here fight 15% harder per level'}</small></button></div>
+          <button class="w" data-a="fort" ${x.f>=3||g<fortCost(x.f,me)?'disabled':''}><b>${x.f>=3?'Trenches at maximum':'Dig trenches (level '+(x.f+1)+')'}</b><small>${x.f>=3?'Defenders here already fight at full strength.':fortCost(x.f,me)+' gold · defenders here fight 10% harder per level, except against air attacks'}</small></button></div>
           ${g<RC(me)?'<p class="muted" style="margin-top:8px">Not enough gold. You earn more at the start of each turn.</p>':''}</div>`;
       }
       h+=`<button data-sel="-1">Close</button>`;
@@ -699,6 +737,10 @@ const up=e=>{ptr.delete(e.pointerId);svg.classList.remove('drag');if(ptr.size<2)
 svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',e=>{ptr.delete(e.pointerId);down=null});
 svg.addEventListener('pointerleave',()=>tip.style.display='none');
 svg.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.15:1/1.15,e.clientX,e.clientY)},{passive:false});
+// Block browser zoom of the page itself; iOS Safari ignores user-scalable=no, so cancel its pinch gestures too.
+for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
+document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});
+addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
 const zc=f=>{const r=svg.getBoundingClientRect();zoomAt(f,r.left+r.width/2,r.top+r.height/2)};
 $('zIn').onclick=()=>zc(1/1.4);$('zOut').onclick=()=>zc(1.4);
 $('zFit').onclick=()=>{const r=svg.getBoundingClientRect(),asp=r.height/r.width;vb.w=Math.max(W,H/asp);vb.h=vb.w*asp;vb.x=(W-vb.w)/2;vb.y=(H-vb.h)/2;setVB()};
@@ -728,7 +770,6 @@ $('startBtn').onclick=async()=>{newGame(pick);if($('longChk').checked)S.endless=
   else{busy=true;phase='start';render();await banner('Your turn',`${dateOf(0)} · War is declared`,'#d2a64e',1300);busy=false;phase='';render()}};
 $('againBtn').onclick=()=>{$('endOv').hidden=true;$('startOv').hidden=false;$('backBtn').hidden=true;S=null;drawPicks()};
 $('lookBtn').onclick=()=>{$('endOv').hidden=true};
-$('panelBtn').onclick=()=>{const c=document.querySelector('main').classList.toggle('wide');$('panelBtn').textContent=c?'Show panel':'Hide panel';setTimeout(setVB,30)};
 $('helpBtn').onclick=()=>{$('helpOv').hidden=false};
 $('helpClose').onclick=()=>{$('helpOv').hidden=true};
 $('animChk').onchange=e=>{anim=e.target.checked};
