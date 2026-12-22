@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no">
 <title>The Great War 1914: Israel edition</title>
 <meta name="claude:search" content="A turn-based, top-down grand strategy game of the First World War in an alternate history where a Kingdom of Israel is one of the great powers. Players pick a nation, recruit divisions, dig trenches and attack neighbouring provinces, with animated battles, win-chance labels on the map and a replay of enemy moves, from August 1914 to November 1918. Looks like a vintage war-room map with coloured provinces and troop counters, similar to Risk or Diplomacy.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,6 +11,7 @@
 :root{color-scheme:dark;--bg:#1b1d18;--panel:#262921;--panel2:#30342a;--ink:#ece6d6;--dim:#a9a28f;--brass:#d2a64e;--good:#7cc47c;--bad:#e06055;--amber:#e3b341;--sea:#7fa3b4;--wild:#d8cba9}
 *{box-sizing:border-box;min-width:0}
 html{height:100%;overflow:hidden;overscroll-behavior:none;touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
+html.zoomed,html.zoomed #mapWrap{touch-action:auto}
 /* the page itself never scrolls or zooms; only #pane and .ov scroll */
 body{margin:0;position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:15px/1.45 Oswald,"Arial Narrow",system-ui,sans-serif;letter-spacing:.01em}
 button{font:inherit;color:inherit;cursor:pointer;border:1px solid #4a4e40;background:var(--panel2);border-radius:8px;min-height:42px;padding:6px 12px}
@@ -47,7 +48,7 @@ header h1 small{display:block;font-size:13px;color:var(--dim);font-weight:400}
 
 <style>
 main{display:grid;grid-template-columns:minmax(0,1fr) min(330px,45%);grid-template-rows:minmax(0,1fr);flex:1;min-height:0}
-#mapWrap{position:relative;overflow:hidden;background:#a89d80;touch-action:none}
+#mapWrap{position:relative;overflow:hidden;background:#a89d80;touch-action:none}#pane,.ov{overflow-x:hidden}
 #map{width:100%;height:100%;display:block;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #map.drag{cursor:grabbing}
 .pv{cursor:pointer;transition:filter .15s}.pv:hover{filter:brightness(1.15)}

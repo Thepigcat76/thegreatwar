@@ -780,10 +780,21 @@ const lift=e=>{if(!ptr.delete(e.pointerId))return;svg.classList.remove('drag');c
 svg.addEventListener('pointerup',lift);svg.addEventListener('pointercancel',lift);
 svg.addEventListener('pointerleave',()=>tip.style.display='none');
 svg.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.15:1/1.15,e.clientX,e.clientY)},{passive:false});
-// Block browser zoom of the page itself; iOS Safari ignores user-scalable=no, so cancel its pinch gestures too.
-for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
-document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});
-addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
+// Keep the browser from zooming or scrolling the page itself. iOS Safari ignores user-scalable=no, so its touches are blocked here:
+// a second finger as soon as it lands (once a pinch has begun it can't be cancelled), and any drag outside something that scrolls.
+// If the page got zoomed anyway, nothing is blocked (or there would be no way back out) and unzoom() tries to reset it.
+const pageZoomed=()=>(window.visualViewport?.scale??1)>1.02;
+const canScroll=el=>{const s=el.closest?.('#pane,.ov,#battle');return!!s&&s.scrollHeight>s.clientHeight};
+const block=e=>{if(!pageZoomed()&&e.cancelable)e.preventDefault()},active={passive:false};
+for(const t of['gesturestart','gesturechange','dblclick'])document.addEventListener(t,block,active);
+document.addEventListener('touchstart',e=>{if(e.touches.length>1)block(e)},active);
+document.addEventListener('touchmove',e=>{if(e.touches.length>1||!canScroll(e.target))block(e)},active);
+addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},active);
+function unzoom(){
+  const z=pageZoomed();document.documentElement.classList.toggle('zoomed',z);if(!z)return;
+  const m=document.querySelector('meta[name=viewport]'),c=m.content;m.content='width=device-width,initial-scale=1';requestAnimationFrame(()=>{m.content=c;scrollTo(0,0)})}
+document.addEventListener('touchend',e=>{if(!e.touches.length&&pageZoomed())setTimeout(unzoom,50)});
+window.visualViewport?.addEventListener('resize',()=>document.documentElement.classList.toggle('zoomed',pageZoomed()));
 const zc=f=>{const r=svg.getBoundingClientRect();zoomAt(f,r.left+r.width/2,r.top+r.height/2)};
 $('zIn').onclick=()=>zc(1/1.4);$('zOut').onclick=()=>zc(1.4);
 $('zFit').onclick=()=>{const r=svg.getBoundingClientRect(),asp=r.height/r.width;vb.w=Math.max(W,H/asp);vb.h=vb.w*asp;vb.x=(W-vb.w)/2;vb.y=(H-vb.h)/2;setVB()};
