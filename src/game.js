@@ -86,12 +86,14 @@ const TECH=[
  {k:'arms',n:'Weapons industry',max:3,d:'+1 free division at your capital every turn'},
  {k:'mg',n:'Machine guns',max:3,d:'All your defenders +10%'},
  {k:'navy',n:'Navy',max:3,d:'Land troops on coasts in the same sea; +80 range per level'},
- {k:'air',n:'Aircraft',max:2,from:6,d:'Attack and defence +7%; 2 flights a turn, each carrying up to 3 troops deep behind enemy lines and ignoring trenches'},
- {k:'tank',n:'Tanks',max:2,from:24,d:'Attack +15% and ignore 1 trench level'}];
+ {k:'air',n:'Aircraft',max:2,from:12,d:'Attack and defence +7%; 2 flights a turn, each carrying up to 3 troops deep behind enemy lines and ignoring trenches'},
+ {k:'aa',n:'Anti-aircraft guns',max:2,from:18,d:'Enemy flights over your land are 15% more likely to be shot down'},
+ {k:'tank',n:'Tanks',max:2,from:24,d:'Attack +15% and ignore 1 trench level'},
+ {k:'med',n:'Field hospitals',max:2,from:30,d:'15% of the troops you lose in battle return to your capital next turn'}];
 const tl=(p,k)=>S.tech?.[p]?.[k]||0;
 const tcost=(k,l,p)=>Math.round((20+10*l+(k==='tank'?10:0))*(TR[p]?.tech??1));
 const canTech=(p,t)=>tl(p,t.k)<t.max&&S.turn>=(t.from||0)&&S.gold[p]>=tcost(t.k,tl(p,t.k),p);
-function buyTech(p,t){S.gold[p]-=tcost(t.k,tl(p,t.k),p);S.tech[p][t.k]++}
+function buyTech(p,t){S.gold[p]-=tcost(t.k,tl(p,t.k),p);S.tech[p][t.k]=tl(p,t.k)+1}
 const atkE=p=>(hostile(p)?DF().cmb:1)*Q[p]*(TR[p]?.atk??1)*bf(p,'atk')*(1+.12*tl(p,'art'))*(1+.07*tl(p,'air'))*(1+.15*tl(p,'tank'));
 function supplied(o){const P=S.prov,src=[];P.forEach((x,i)=>{if(x.o===o&&PROV[i][7]&&PROV[i][4]===o)src.push(i)});
   if(!src.length)P.forEach((x,i)=>{if(x.o===o&&(PROV[i][5]||0)>=2)src.push(i)});
@@ -114,7 +116,7 @@ const wayF=(p,i,nav)=>nav===true?navF(p,i):1;
 const AIRCAP=3;
 const airRange=p=>tl(p,'air')?200+200*tl(p,'air'):0;
 const airLeft=p=>Math.max(0,2*tl(p,'air')-(S.flights?.[p]||0));
-const shotP=(p,j)=>{const o=S.prov[j].o;return o===p?0:Math.max(.1,.2+.1*tl(o,'air')-.05*(tl(p,'air')-1))};
+const shotP=(p,j)=>{const o=S.prov[j].o;return o===p?0:Math.min(.75,Math.max(.1,.2+.1*tl(o,'air')+.15*tl(o,'aa')-.05*(tl(p,'air')-1)))};
 function airTargets(s){const p=S.prov[s].o,R=airRange(p),a=M.site[s];
   return PROV.map((_,j)=>j).filter(j=>j!==s&&(S.prov[j].o===p||enemy(p,S.prov[j].o))&&Math.hypot(M.site[j][0]-a[0],M.site[j][1]-a[1])<=R)}
 function odds(a,i,p,nav){const d=S.prov[i].t,up=nav==='air'?1-shotP(p,i):1;if(a<=0)return 0;if(d<=0)return up;const ae=atkE(p)*wayF(p,i,nav),de=defE(i,p,nav);return up*winP(a,d,ae/(ae+de))}
@@ -125,7 +127,7 @@ function newGame(me,mode=modePick){
   setMode(mode);S={mode,feud:{},league:null,outcast:false,me,turn:0,sel:-1,amt:'all',us:false,over:null,log:[],gold:{},tech:{},act:{},start:{},flee:{},
      stats:{won:0,lost:0,killed:0,dead:0,taken:0,fell:0},
      prov:PROV.map(p=>({o:p[4],t:p[6]||0,r:p[6]||0,f:0}))};
-  for(const k in POW){S.act[k]=mode==='faith'||!['IT','BG','RO'].includes(k);S.gold[k]=POW[k].minor?4:fac(k)==='C'?18:12;S.tech[k]={art:0,ind:0,arms:0,mg:0,air:0,tank:0,navy:k==='GB'?2:['FR','IT','DE'].includes(k)?1:0};Object.assign(S.tech[k],TR[k]?.start||{})}
+  for(const k in POW){S.act[k]=mode==='faith'||!['IT','BG','RO'].includes(k);S.gold[k]=POW[k].minor?4:fac(k)==='C'?18:12;S.tech[k]={art:0,ind:0,arms:0,mg:0,air:0,aa:0,tank:0,med:0,navy:k==='GB'?2:['FR','IT','DE'].includes(k)?1:0};Object.assign(S.tech[k],TR[k]?.start||{})}
   S.sp={};S.buff={};S.undo=[];S.flights={};aiming=false;airSel=-1;
   S.gold[me]=15;
   for(const k in POW)S.start[k]=owned(k).length;
@@ -159,12 +161,20 @@ function surrender(def){
   if(holder!==def&&(n<S.start[def]*.6||n<=1))capitulate(def,holder);
   else if(holder!==def&&!S.flee[def]){S.flee[def]=1;log(`${POW[def].n} has lost ${PROV[c][1]} but fights on.`,fac(def)===fac(S.me)?'bad':'good')}
 }
+// Field hospitals: wounded collect in S.med as fractions; whole divisions return in reinforce().
+function treat(p,lost){const l=tl(p,'med');if(l&&lost>0){S.med||={};S.med[p]=(S.med[p]||0)+lost*.15*l}}
+// Start of turn: free divisions and recovered wounded arrive at p's capital, or its most industrial province if that is lost.
+function reinforce(p){
+  const w=Math.floor((S.med?.[p]||0)+1e-9),n=tl(p,'arms')+(TR[p]?.free||0)+w;if(!n)return;
+  const c=owned(p).sort((x,y)=>(PROV[y][7]&&PROV[y][4]===p)-(PROV[x][7]&&PROV[x][4]===p)||(PROV[y][5]||0)-(PROV[x][5]||0))[0];if(c===undefined)return;
+  S.prov[c].t+=n;if(w){S.med[p]-=w;if(p===S.me)log(`Field hospitals: ${w} division${w>1?'s':''} recovered at ${PROV[c][1]}.`,'good')}}
 function move(p,from,to,n,nav){
   const A=S.prov[from],D=S.prov[to];if(n<=0||n>Math.min(A.r,A.t))return null;
   A.t-=n;A.r-=n;const air=nav==='air';if(air)(S.flights||={})[p]=(S.flights[p]||0)+1;
   if(D.o===p){D.t+=n;return{type:'move'}}
   const wasCut=cut(to),def=D.o,d0=D.t,fort=D.f,shot=air&&Math.random()<shotP(p,to),tr=[],[a,d]=shot?[0,d0]:fight(n,d0,atkE(p)*wayF(p,to,nav),defE(to,p,nav),tr);
-  const res={k:'battle',type:'battle',p,def,from,to,a0:n,d0,fort,lostA:n-a,lostD:d0-d,won:!shot&&d<=0,shot,tr,cut:wasCut,nav:nav||false};
+  const res={k:'battle',type:'battle',p,def,from,to,a0:n,d0,fort,lostA:n-a,lostD:d0-d,won:!shot&&d<=0,shot,tr,cut:wasCut,nav:nav||false,sp:atkPower(p),guard:guardPower(def)};
+  if(!shot)treat(p,res.lostA);treat(def,res.lostD);
   if(res.won){D.o=p;D.t=a;D.r=0;D.f=Math.max(0,D.f-1)}else{D.t=d;D.r=Math.min(D.r,d);A.t+=a}
   A.r=Math.max(0,Math.min(A.r,A.t));
   res.after=[{o:A.o,t:A.t,f:A.f},{o:D.o,t:D.t,f:D.f}];
@@ -221,7 +231,8 @@ function ai(p){
   const front=mine.filter(i=>M.adj[i].some(j=>enemy(p,S.prov[j].o))||navThr[i]>0);
   if(spReady(p)&&front.length&&Math.random()<.6){const tg=front.slice().sort((a,b)=>threat(b)-threat(a))[0];
     if(!['FR','GB','AH'].includes(p)||threat(tg)>S.prov[tg].t*.8)useSP(p,tg)}
-  for(const t of TECH.slice().sort(()=>Math.random()-.5))if(S.gold[p]>=tcost(t.k,tl(p,t.k),p)+6&&canTech(p,t)&&Math.random()<.3){buyTech(p,t);break}
+  const flak=Object.keys(POW).some(q=>enemy(p,q)&&tl(q,'air')); // no use for anti-aircraft guns until an enemy flies
+  for(const t of TECH.filter(t=>t.k!=='aa'||flak).sort(()=>Math.random()-.5))if(S.gold[p]>=tcost(t.k,tl(p,t.k),p)+6&&canTech(p,t)&&Math.random()<.3){buyTech(p,t);break}
 
   for(const i of front.slice().sort((a,b)=>threat(b)+crit(b)-threat(a)-crit(a))){const x=S.prov[i];
     if(threat(i)>x.t*(crit(i)?1.4:1.1)&&x.f<2&&S.gold[p]>=fortCost(x.f,p)+RC(p)*2&&Math.random()<.5){S.gold[p]-=fortCost(x.f,p);x.f++}}
@@ -323,7 +334,7 @@ async function endTurn(){
   for(const p of ORDER)if(p!==S.me&&act(p))ai(p);
   const rec=REC;REC=null;
   checkEnd();
-  if(!S.over){S.turn++;S.flights={};events();for(const p in POW)if(act(p)){S.gold[p]+=income(p);const n=tl(p,'arms')+(TR[p]?.free||0);if(n){const c=owned(p).sort((x,y)=>(PROV[y][7]&&PROV[y][4]===p)-(PROV[x][7]&&PROV[x][4]===p)||(PROV[y][5]||0)-(PROV[x][5]||0))[0];if(c!==undefined)S.prov[c].t+=n}}S.prov.forEach(x=>x.r=x.t);checkEnd()}
+  if(!S.over){S.turn++;S.flights={};events();for(const p in POW)if(act(p)){S.gold[p]+=income(p);reinforce(p)}S.prov.forEach(x=>x.r=x.t);checkEnd()}
   const myF=fac(S.me);let extra=0;
   const show=rec.filter(e=>e.k==='surr'||(e.k==='sp'&&e.p!==S.me)||e.def===S.me||((e.won&&(fac(e.p)===myF||fac(e.def)===myF))&&extra++<8));
   V=before;render();
@@ -348,7 +359,7 @@ async function mapBattle(e){
   ensureVisible(e.to);
   const fx=$('gFx'),a=M.site[e.from],b=M.site[e.to],c=POW[e.p].c;
   fx.innerHTML=arrow(a,b,c,true,e.nav);
-  await sleep(450);
+  await sleep(450);await strike(e);
   fx.insertAdjacentHTML('beforeend',`<circle class="boom" cx="${b[0]}" cy="${b[1]}" r="14" fill="#ffcf6a"/><circle class="boom" cx="${b[0]}" cy="${b[1]}" r="9" fill="#ff5a2a"/>`);
   Object.assign(V[e.from],e.after[0]);Object.assign(V[e.to],e.after[1]);render();
   const myF=fac(S.me),good=e.won?fac(e.p)===myF:fac(e.def)===myF,col=good?'#7cc47c':'#e06055',lbl=e.shot?'Shot down!':e.won?(e.def===S.me?'Lost!':'Taken'):(e.def===S.me?'Held!':'Held');
@@ -369,16 +380,41 @@ async function banner(t,s,c,ms){
   b.classList.add('on');await sleep(ms);b.classList.remove('on');await sleep(200);
 }
 
-// Superpower effects on the map, one per kind of power. Each returns SVG for #gFx; .sfx classes animate it, --d is the start delay.
+// Superpower effects on the map. STRIKE plays when a boosted attack hits a province (France: when a guarded province is attacked);
+// SPFX plays on activation: a small effect over the capital (CHARGE), or arriving troops for the powers that bring them. All return SVG for #gFx; .sfx classes animate it, --d is the start delay.
+const STRIKE={
+  // Space Laser: a beam from orbit burns the target
+  IL:(x,y)=>[[-13,.22,3],[12,.34,3],[0,0,9]].map(([o,d,w])=>`<g class="sfx beam" style="--d:${d}s"><rect x="${x+o-w}" y="${y-1200}" width="${w*2}" height="1200" fill="#4fe3ff" opacity=".4"/><rect x="${x+o-w*.35}" y="${y-1200}" width="${w*.7}" height="1200" fill="#eaffff"/></g>`).join('')+burst(x,y,24,'#4fe3ff',.2)+burst(x-13,y,10,'#4fe3ff',.4)+burst(x+12,y,10,'#4fe3ff',.5)+burst(x,y,13,'#fff',.35),
+  // Brusilov Offensive: artillery barrage
+  RU:(x0,y0)=>[[-12,-7],[10,4],[-2,12],[14,-11],[-15,7],[2,-2]].map(([ox,oy],n)=>{const x=x0+ox,y=y0+oy,d=n*.11;return `<line class="sfx shell" style="--d:${d}s" x1="${x+26}" y1="${y-70}" x2="${x+20}" y2="${y-54}" stroke="#ffe9b0" stroke-width="2.5" stroke-linecap="round"/>`+burst(x,y,13,'#ff7a2a',d+.28)+burst(x,y,6,'#ffe08a',d+.3)}).join(''),
+  // Stormtroopers: gas clouds roll over the trenches
+  DE:(x,y)=>[[-14,2,14],[12,-6,15],[1,11,12],[-4,-12,12],[17,9,11]].map(([ox,oy,r],n)=>`<circle class="sfx gas" style="--d:${n*.09}s" cx="${x+ox}" cy="${y+oy}" r="${r}" fill="#b9c95a"/>`).join('')+burst(x,y,14,'#ff7a2a',.6),
+  // Crusade: rays of light and a cross over the target
+  IT:(x,y)=>`<g class="sfx rays">${Array.from({length:12},(_,k)=>`<path d="M${x},${y}L${x-6},${y-80}L${x+6},${y-80}Z" transform="rotate(${k*30} ${x} ${y})" fill="#ffe27a" opacity=".55"/>`).join('')}</g>`+ring(x,y,'#ffe27a',.2)+`<path class="sfx rise" style="--d:.1s" d="M${x-3.5},${y-40}h7v10h10v7h-10v20h-7v-20h-10v-7h10Z" fill="#fff6d0" stroke="#a87a1c" stroke-width="1.4"/>`,
+  // They Shall Not Pass: a shield rises over the defended province
+  FR:(x,y,i)=>`<path class="sfx glow" d="${M.shape[i]}" fill="#cfe2ff"/><path class="sfx rise" style="--d:.1s" d="M${x-16},${y-18}Q${x-7},${y-18} ${x},${y-25}Q${x+7},${y-18} ${x+16},${y-18}V${y}Q${x+14},${y+14} ${x},${y+21}Q${x-14},${y+14} ${x-16},${y}Z" fill="#4f78c9" fill-opacity=".85" stroke="#fff" stroke-width="2.4"/>`+ring(x,y,'#cfe2ff',.35)};
+// The attack power boosting p's attacks right now (Crusade also covers allies), or null.
+const atkPower=p=>{const b=S.buff?.[p];return b?.atk&&S.turn<=b.until?(b.by?'IT':p):null};
+const guardPower=p=>bf(p,'def')>1?p:null;
+// Plays the superpower effects of battle result r over the target, if any.
+async function strike(r){
+  const k=r.shot?[]:[r.sp,r.guard].filter(q=>STRIKE[q]);if(!anim||!k.length)return;
+  const[x,y]=M.site[r.to];$('gFx').insertAdjacentHTML('beforeend',k.map(q=>STRIKE[q](x,y,r.to)).join(''));await sleep(1150);
+}
+// While picking where a superpower's troops arrive: dims every other province, so your own stand out in their normal colour.
+const dimOthers=()=>`<g opacity=".55" fill="#14150f" stroke="#14150f" stroke-width=".8" pointer-events="none">${S.prov.map((x,i)=>x.o===S.me?'':`<path d="${M.shape[i]}"/>`).join('')}</g>`;
+const CHARGE={
+  // Space Laser: energy gathers into a growing orb, then flashes
+  IL:(x,y)=>Array.from({length:12},(_,k)=>{const a=k*Math.PI/6,r=38+k%3*9;return `<circle class="sfx suck" style="--d:${k%4*.16}s;--dx:${(Math.cos(a)*r).toFixed(1)}px;--dy:${(Math.sin(a)*r).toFixed(1)}px" cx="${x}" cy="${y}" r="2.6" fill="#eaffff" stroke="#4fe3ff" stroke-width="1.2"/>`}).join('')+`<circle class="sfx orb" cx="${x}" cy="${y}" r="17" fill="#4fe3ff" fill-opacity=".45"/><circle class="sfx orb" cx="${x}" cy="${y}" r="9" fill="#eaffff"/>`+ring(x,y,'#4fe3ff',1.15),
+  // Brusilov Offensive: a battery fires its opening salvo
+  RU:(x,y)=>[-13,0,13].map((o,k)=>burst(x+o,y-10,8,'#ff8a2a',k*.22)+`<line class="sfx launch" style="--d:${k*.22}s" x1="${x+o}" y1="${y-10}" x2="${x+o-3}" y2="${y-20}" stroke="#ffe9b0" stroke-width="3" stroke-linecap="round"/>`+burst(x+o,y-10,8,'#ff8a2a',k*.22+.7)+`<line class="sfx launch" style="--d:${k*.22+.7}s" x1="${x+o}" y1="${y-10}" x2="${x+o-3}" y2="${y-20}" stroke="#ffe9b0" stroke-width="3" stroke-linecap="round"/>`).join(''),
+  // Stormtroopers: chevrons surge forward out of a puff of gas
+  DE:(x,y)=>[[-9,4],[9,5],[0,-3]].map(([ox,oy],n)=>`<circle class="sfx gas" style="--d:${n*.12}s" cx="${x+ox}" cy="${y+oy}" r="10" fill="#b9c95a"/>`).join('')+[0,1,2].map(k=>`<path class="sfx rise" style="--d:${.15+k*.14}s" d="M${x-11},${y-12-k*9}l11,-8l11,8v6l-11,-8l-11,8Z" fill="#d6ea4a" stroke="#111" stroke-width="1.2"/>`).join(''),
+  // Crusade: a cross appears
+  IT:(x,y)=>ring(x,y,'#ffe27a',.15)+`<path class="sfx rise" d="M${x-3},${y-38}h6v9h9v6h-9v17h-6v-17h-9v-6h9Z" fill="#fff6d0" stroke="#a87a1c" stroke-width="1.3"/>`+ring(x,y,'#ffe27a',.75),
+  // They Shall Not Pass: a small shield is raised
+  FR:(x,y)=>ring(x,y,'#cfe2ff',.15)+`<path class="sfx rise" d="M${x-10},${y-32}Q${x-4},${y-32} ${x},${y-37}Q${x+4},${y-32} ${x+10},${y-32}V${y-21}Q${x+9},${y-13} ${x},${y-8}Q${x-9},${y-13} ${x-10},${y-21}Z" fill="#4f78c9" stroke="#fff" stroke-width="1.8"/>`};
 const SPFX={
-  // Space Laser: beams from orbit burn the enemy front
-  IL:c=>c.foes.slice(0,8).map(([,j],k)=>{const[x,y]=M.site[j],d=k*.12;return `<g class="sfx beam" style="--d:${d}s"><rect x="${x-7}" y="${y-1200}" width="14" height="1200" fill="#4fe3ff" opacity=".35"/><rect x="${x-2.5}" y="${y-1200}" width="5" height="1200" fill="#eaffff"/></g>`+burst(x,y,20,'#4fe3ff',d+.2)+burst(x,y,10,'#fff',d+.3)}).join(''),
-  // Brusilov Offensive: rolling artillery barrage along the front
-  RU:c=>c.foes.slice(0,12).map(([,j],k)=>[[-9,-5],[8,3],[-1,9]].map(([ox,oy],n)=>{const x=M.site[j][0]+ox,y=M.site[j][1]+oy,d=(k%6)*.08+n*.22;return `<line class="sfx shell" style="--d:${d}s" x1="${x+26}" y1="${y-70}" x2="${x+20}" y2="${y-54}" stroke="#ffe9b0" stroke-width="2.5" stroke-linecap="round"/>`+burst(x,y,12,'#ff7a2a',d+.28)+burst(x,y,6,'#ffe08a',d+.3)}).join('')).join(''),
-  // Stormtroopers: gas clouds and quick thrusts over the front
-  DE:c=>c.foes.slice(0,8).map(([i,j],k)=>{const[x,y]=M.site[j];return [[-10,2,13],[9,-4,14],[1,8,11]].map(([ox,oy,r],n)=>`<circle class="sfx gas" style="--d:${k*.07+n*.12}s" cx="${x+ox}" cy="${y+oy}" r="${r}" fill="#b9c95a"/>`).join('')+arrow(M.site[i],M.site[j],c.col,true)}).join(''),
-  // They Shall Not Pass: a shield rises over every province
-  FR:c=>c.own.map((i,k)=>{const[x,y]=M.site[i];return `<path class="sfx glow" style="--d:0s" d="${M.shape[i]}" fill="#cfe2ff"/><path class="sfx rise" style="--d:${.1+k%8*.06}s" d="M${x-9},${y-10}Q${x-4},${y-10} ${x},${y-14}Q${x+4},${y-10} ${x+9},${y-10}V${y}Q${x+8},${y+8} ${x},${y+12}Q${x-8},${y+8} ${x-9},${y}Z" fill="#4f78c9" stroke="#fff" stroke-width="1.8"/>`}).join(''),
   // Imperial Levy: a convoy sails in from the Atlantic to the nearest port, then marches on
   GB:c=>{const[x,y]=M.site[c.target],port=[...M.coast].sort((a,b)=>dist2(a,c.target)-dist2(b,c.target))[0]??c.target,[px,py]=M.site[port];
     return [0,1,2].map(k=>`<use class="sfx sail" style="--d:${k*.16}s;--dx:-170px;--dy:-24px" href="#ship" x="${px-11-k*13}" y="${py-11+(k-1)*12}" width="22" height="22"/>`).join('')+(port!==c.target?`<g class="sfx pops" style="--d:.8s">${arrow([px,py],[x,y],c.col,false)}</g>`:'')+plus(x,y,8,c.col,1)},
@@ -386,24 +422,20 @@ const SPFX={
   AH:c=>{const faith=S.mode==='faith',from=M.site[M.id[faith?'rom':'ber']],[x,y]=M.site[c.target],col=POW[faith?'IT':'DE'].c;
     return arrow(from,[x,y],col,true)+[0,1,2,3,4,5].map(k=>`<rect class="sfx sail" style="--d:${k*.1}s;--dx:${from[0]-x}px;--dy:${from[1]-y}px" x="${x-5}" y="${y-4}" width="10" height="8" rx="2" fill="${col}" stroke="#fff"/>`).join('')+plus(x,y,6,col,1)},
   // Holy War: crescents rise and every province gains a division
-  OT:c=>c.own.map((i,k)=>{const[x,y]=M.site[i],d=k%9*.06;return ring(x,y,c.col,d)+`<path class="sfx rise" style="--d:${d}s" d="M${x+4},${y-25}a8,8 0 1 0 0,14a6.4,6.4 0 1 1 0,-14Z" fill="#ffe27a" stroke="#4a3500" stroke-width=".8"/>`+plus(x,y+18,1,c.col,d+.3)}).join(''),
-  // Crusade: light from the papal capital, and a cross over every allied capital
-  IT:c=>{const cap=i=>PROV[i][7]&&(c.P[i].o===c.p||ally(c.p,c.P[i].o)),caps=PROV.map((_,i)=>i).filter(cap),[x,y]=M.site[c.own.find(i=>PROV[i][7])??c.own[0]];
-    return `<g class="sfx rays">${Array.from({length:12},(_,k)=>`<path d="M${x},${y}L${x-9},${y-150}L${x+9},${y-150}Z" transform="rotate(${k*30} ${x} ${y})" fill="#ffe27a" opacity=".4"/>`).join('')}</g>`+caps.map((i,k)=>{const[a,b]=M.site[i],d=.15+k*.1;return ring(a,b,'#ffe27a',d)+`<path class="sfx rise" style="--d:${d}s" d="M${a-2.5},${b-28}h5v7h7v5h-7v14h-5v-14h-7v-5h7Z" fill="#fff6d0" stroke="#a87a1c" stroke-width="1.2"/>`}).join('')}};
+  OT:c=>c.own.map((i,k)=>{const[x,y]=M.site[i],d=k%9*.06;return ring(x,y,c.col,d)+`<path class="sfx rise" style="--d:${d}s" d="M${x+4},${y-25}a8,8 0 1 0 0,14a6.4,6.4 0 1 1 0,-14Z" fill="#ffe27a" stroke="#4a3500" stroke-width=".8"/>`+plus(x,y+18,1,c.col,d+.3)}).join('')};
 const burst=(x,y,r,c,d)=>`<circle class="sfx burst" style="--d:${d}s" cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
 const ring=(x,y,c,d)=>`<circle class="sfx burst" style="--d:${d}s" cx="${x}" cy="${y}" r="16" fill="none" stroke="${c}" stroke-width="4"/>`;
 const plus=(x,y,n,c,d)=>`<g class="sfx pops" style="--d:${d}s"><rect x="${x-13}" y="${y-29}" width="26" height="16" rx="8" fill="${c}" stroke="#fff"/><text x="${x}" y="${y-21}" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700" fill="#fff">+${n}</text></g>`;
 const dist2=(a,b)=>(M.site[a][0]-M.site[b][0])**2+(M.site[a][1]-M.site[b][1])**2;
-// Plays p's superpower effect with its banner at the top or bottom of the map, away from the effect.
+// Announces p's superpower and plays its activation effect, with the banner on the other half of the map.
 async function showSP(p,target,title,ms){
-  const P=V||S.prov,own=P.map((x,i)=>x.o===p?i:-1).filter(i=>i>=0),seen=new Set(),foes=[],fx=$('gFx'),b=$('banner'),sp=TR[p].sp;
-  for(const i of own)for(const j of M.adj[i])if(enemy(p,P[j].o)&&!seen.has(j)){seen.add(j);foes.push([i,j])}
-  if(sp.target&&target>=0)centerOn(target);
-  else{const at=foes.length?foes.map(f=>f[1]):own,inView=i=>{const[x,y]=M.site[i];return x>vb.x&&x<vb.x+vb.w&&y>vb.y&&y<vb.y+vb.h};if(at.length&&!at.some(inView))centerOn(at[0])}
-  fx.innerHTML=anim&&own.length?SPFX[p]?.({p,P,own,foes,target,col:POW[p].c})??'':'';
-  const hit=sp.target&&target>=0?[target]:foes.length&&p!=='FR'&&p!=='OT'&&p!=='IT'?foes.map(f=>f[1]):own,
-    ys=hit.map(i=>M.site[i][1]).filter(y=>y>vb.y&&y<vb.y+vb.h),side=ys.reduce((s,y)=>s+y,0)/(ys.length||1)<vb.y+vb.h*.55?'bot':'top';
-  b.classList.add(side);await banner(title,sp.d,p===S.me?'#d2a64e':POW[p].c,ms);b.classList.remove(side);fx.innerHTML='';
+  const sp=TR[p].sp,col=p===S.me?'#d2a64e':POW[p].c;small=CHARGE[p];
+  const own=(V||S.prov).map((x,i)=>x.o===p?i:-1).filter(i=>i>=0),home=own.find(i=>PROV[i][7]&&PROV[i][4]===p)??own[0],hit=sp.target&&target>=0?[target]:small&&own.length?[home]:own,fx=$('gFx'),b=$('banner');
+  const inView=i=>{const[x,y]=M.site[i];return x>vb.x&&x<vb.x+vb.w&&y>vb.y&&y<vb.y+vb.h};
+  if(sp.target)centerOn(target);else if(hit.length&&!hit.some(inView))centerOn(hit[0]);
+  fx.innerHTML=!anim||!own.length?'':small?small(...M.site[home]):SPFX[p]({own,target,col:POW[p].c});
+  const ys=hit.filter(inView).map(i=>M.site[i][1]),side=ys.reduce((s,y)=>s+y,0)/(ys.length||1)<vb.y+vb.h*.55?'bot':'top';
+  b.classList.add(side);await banner(title,sp.d,col,ms);b.classList.remove(side);fx.innerHTML='';
 }
 
 // ================= PLAYER ACTIONS =================
@@ -425,6 +457,7 @@ async function order(from,to){
   V=S.prov.map(p=>({...p}));Object.assign(V[from],{t:V[from].t-(r.won?0:r.a0-r.lostA)});Object.assign(V[to],{o:def,t:r.d0,f:r.fort});
   render();
   $('gFx').innerHTML=arrow(M.site[from],M.site[to],POW[S.me].c,true,nav);
+  await strike(r);
   await battleModal(r,from,to);
   $('gFx').innerHTML='';V=null;
   if(S.prov[from].r<=0)S.sel=-1;
@@ -558,7 +591,7 @@ function render(){
   $('gBord').innerHTML=`<path d="${b1}" stroke="#0003" stroke-width=".6" fill="none"/><path d="${b0}" stroke="#1d2b33" stroke-width="1.1" fill="none"/><path d="${b2}" stroke="#151510" stroke-width="1.8" fill="none"/>`;
   // selection overlay + odds labels
   OD={};let ov='',labels='';const s=S.sel;
-  if(aiming&&!V)ov+=owned(S.me).map(i=>`<path d="${M.shape[i]}" fill="#ffd34d" opacity=".5" pointer-events="none"/>`).join('');
+  if(aiming&&!V)ov+=dimOthers();
   else if(s>=0&&!V){ov+=`<path d="${M.shape[s]}" fill="#fff" opacity=".35" pointer-events="none"/>`;
     if(S.prov[s].o===S.me&&S.prov[s].r>0&&!S.over){const n=amount(S.prov[s]);
       if(byAir())ov+=`<circle cx="${M.site[s][0]}" cy="${M.site[s][1]}" r="${airRange(S.me)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="8 6" opacity=".8" pointer-events="none"/>`;
@@ -594,7 +627,7 @@ function renderHint(){
   else if(phase==='battle'){n='⚔';t='Battle in progress…'}
   else if(busy){n='★';t='Get ready…'}
   else if(aiming){n='★';t=`${TR[me].sp.n}: click one of your highlighted provinces. The divisions arrive there and can move next turn.`}
-  else if(s<0){const ready=owned(me).filter(i=>S.prov[i].r>0&&M.adj[i].some(j=>enemy(me,S.prov[j].o)));
+  else if(s<0){const ready=owned(me).filter(i=>S.prov[i].r>0&&reach(i).some(j=>enemy(me,S.prov[j].o)));
     if(ready.length){n='1';t='Click one of your provinces. A white ring means its troops can still move.'}
     else{n='✓';t='Your front-line troops have all moved. Recruit or dig trenches, or press End turn.'}}
   else if(S.prov[s].o!==me){n='1';t=`${PROV[s][1]} isn't yours. Click one of your own provinces to give orders.`}
@@ -713,11 +746,15 @@ function showTip(e){
 
 // ================= PAN / ZOOM =================
 const svg=$('map');let vb={x:0,y:0,w:W,h:H};
-function setVB(){const r=svg.getBoundingClientRect(),asp=r.width?r.height/r.width:H/W;vb.w=Math.min(Math.max(W,H/asp)*1.15,Math.max(120,vb.w));vb.h=vb.w*asp;
-  const px=vb.w*.4,py=vb.h*.4;vb.x=Math.min(W-vb.w+px,Math.max(-px,vb.x));vb.y=Math.min(H-vb.h+py,Math.max(-py,vb.y));
+const MINVB=120,maxVB=asp=>Math.max(W,H/asp)*1.15; // narrowest and widest view, in map units
+// Applies vb. The room to pan shrinks while zooming out, so the fully zoomed-out view is always centred on the map.
+function setVB(){const r=svg.getBoundingClientRect(),asp=r.width?r.height/r.width:H/W,mw=maxVB(asp);vb.w=Math.min(mw,Math.max(MINVB,vb.w));vb.h=vb.w*asp;
+  const k=Math.min(1,(mw-vb.w)/(mw*.5)),fit=(v,len,size)=>{const c=(size-len)/2,room=k*Math.max(0,size/2-len*.1);return Math.min(c+room,Math.max(c-room,v))};
+  vb.x=fit(vb.x,vb.w,W);vb.y=fit(vb.y,vb.h,H);
   svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);svg.classList.toggle('z',vb.w<W/2.2)}
 addEventListener('resize',()=>setVB());
-function zoomAt(f,px,py){const r=svg.getBoundingClientRect(),sc=Math.max(vb.w/r.width,vb.h/r.height),ox=(r.width-vb.w/sc)/2,oy=(r.height-vb.h/sc)/2;
+function zoomAt(f,px,py){const r=svg.getBoundingClientRect();f=Math.min(maxVB(r.height/r.width||H/W)/vb.w,Math.max(MINVB/vb.w,f)); // stop at the limits, or the view would drift
+  const sc=Math.max(vb.w/r.width,vb.h/r.height),ox=(r.width-vb.w/sc)/2,oy=(r.height-vb.h/sc)/2;
   const mx=vb.x+(px-r.left-ox)*sc,my=vb.y+(py-r.top-oy)*sc;vb.w*=f;vb.h*=f;const nsc=sc*f;vb.x=mx-(px-r.left-ox)*nsc;vb.y=my-(py-r.top-oy)*nsc;setVB()}
 async function goHome(){const c=owned(S.me).find(i=>PROV[i][7])??owned(S.me)[0];if(c===undefined)return;
   const[x,y]=M.site[c],x0=vb.x,y0=vb.y,tx=x-vb.w/2,ty=y-vb.h/2,N=skip?1:14;
@@ -771,6 +808,23 @@ $('startBtn').onclick=async()=>{newGame(pick);if($('longChk').checked)S.endless=
 $('againBtn').onclick=()=>{$('endOv').hidden=true;$('startOv').hidden=false;$('backBtn').hidden=true;S=null;drawPicks()};
 $('lookBtn').onclick=()=>{$('endOv').hidden=true};
 $('helpBtn').onclick=()=>{$('helpOv').hidden=false};
+// Changelog, newest first. Each player sees it once per version: to announce an update, add an entry on top with a new `v`.
+const CHANGES=[
+ {v:1,d:'December 2026',l:[
+  ['Superpower animations','Every superpower has its own effect when activated, and attack powers strike the province you attack.'],
+  ['Trenches','Each level now gives +10% defence instead of +15%.'],
+  ['New research: anti-aircraft guns','From February 1916. Enemy flights over your land are 15% more likely to be shot down per level.'],
+  ['New research: field hospitals','From February 1917. 15% of the troops you lose in battle per level return to your capital next turn.'],
+  ['Aircraft','Air attacks now ignore trenches completely, but aircraft can only be researched from August 1915 instead of February.'],
+  ['Russia is weaker','Its troops fight a little worse, and Brusilov Offensive gives +25% attack instead of +40%.'],
+  ['The Vatican is stronger','In War of Faiths it now earns +25% income instead of +20%.'],
+  ['iPad and phone','The page no longer scrolls or zooms by accident, and the map and panel always fit on the screen. The panel is now always visible.'],
+  ['Map zoom','Zooming all the way out now shows the whole map, centred, instead of drifting towards Britain.']]}];
+const NEWSKEY='gw-changes';
+function showChanges(){$('newsList').innerHTML=CHANGES.map(c=>`<h3>${c.d}</h3><ul>${c.l.map(([t,s])=>`<li><b>${t}:</b> ${s}</li>`).join('')}</ul>`).join('');$('newsOv').hidden=false}
+function changesOnce(){let seen=0;try{seen=+localStorage.getItem(NEWSKEY)||0}catch(e){}if(seen<CHANGES[0].v)showChanges()}
+$('newsClose').onclick=()=>{$('newsOv').hidden=true;try{localStorage.setItem(NEWSKEY,CHANGES[0].v)}catch(e){}};
+$('newsBtn').onclick=showChanges;
 $('helpClose').onclick=()=>{$('helpOv').hidden=true};
 $('animChk').onchange=e=>{anim=e.target.checked};
 
@@ -795,6 +849,7 @@ function boot(d){
   const hot=d&&d.prov&&d.me&&d.stats&&d.tech;if(!hot)d=loadSave();
   if(d){S=d;setMode(S.mode);seenLog=S.log.length;saving=true;S.prov.forEach(x=>{if(!(x.t>=0))x.t=0;x.r=Math.max(0,Math.min(x.r,x.t))});for(const k in S.tech)if(S.tech[k].navy===undefined)S.tech[k].navy=k==='GB'?2:['FR','IT','DE'].includes(k)?1:0;$('startOv').hidden=true;render();if(!hot)focusCap();if(S.over)showEnd()}
   else{newGame('IL');render();S=null;saving=true}
+  changesOnce();
 }
 window.claude?.hot?.snapshot?.(()=>S);
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});

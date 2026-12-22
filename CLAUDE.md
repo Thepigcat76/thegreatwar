@@ -12,7 +12,7 @@ Deploys: Netlify runs the build in `netlify.toml` on every push to `master` and 
   `SEA` polygons (lon/lat) decide sea vs land; `LANES` are extra links (sea crossings or railways).
   `buildMap()` makes Voronoi cells with d3-delaunay and returns `site, shape, edges, adj, lanes, id, basin`.
 - `src/game.js`, main pieces:
-  - `POW` (nations, colours, faction `E`/`C`), `Q` (troop quality), `TR` (traits and superpowers), `TECH` (research).
+  - `POW` (nations, colours, faction `E`/`C`), `Q` (troop quality), `TR` (traits and superpowers), `TECH` (research; `from` = turn it unlocks). Field hospitals: `treat` collects wounded, `reinforce` returns them.
   - `TERR`/`TMAP` (terrain by province key), `RES` (coal/oil/grain), `DIFF` (difficulty; applies to countries hostile to the player).
   - Combat: `atkE`, `defE`, `fight` (round by round), `odds` (exact win chance via `winP`; keep in sync with `fight`), `move`.
   - Supply: `supplied`, `cut`; navies: `navRange`, `navTargets`, `navalThreat`.
@@ -21,9 +21,10 @@ Deploys: Netlify runs the build in `netlify.toml` on every push to `master` and 
   - Modes: `MODES` (`war`, `faith`) set each nation's side, blurbs, trait overrides (`setMode`) and per-side `troops`/`inc` balance; `faith` has three sides `K`/`O`/`P`; stored in `S.mode`.
   - Sides: `fac` gives `E`/`C`, or `L` for members of `S.league` (`formLeague`, once over half the nations are out), or `X` for the player after betraying more than `MAXBETRAY` allies (`checkOutcast`). Use `fac`, not `POW[..].f`, for who fights whom.
   - Trenches: `TRENCH` per level in `defE(i, p, nav)`; attacks with `nav` `'air'` ignore them.
-  - Superpowers: `useSP` (rules), `SPFX` (map effect per nation, `.sfx` CSS in the shell) and `showSP` (plays effect and banner).
+  - Superpowers: `useSP` (rules), `STRIKE`/`strike` (effect on the attacked province, from `sp`/`guard` on the battle result), `CHARGE`/`SPFX`/`showSP` (activation banner with a small effect over the capital, or arriving troops), `dimOthers` (dims the rest of the map while picking where troops arrive; attack targets are deliberately not highlighted). CSS: `.sfx`.
   - Turn flow: `endTurn` (AI moves, then the replay of enemy moves), `events` (historical events), `checkEnd`.
   - Rendering: `render`, `renderPane` (tabs Orders / Nation / War / News), `renderHint`, battle modal, banners.
+  - Changelog: `CHANGES`, shown once per player and version (`changesOnce`, `localStorage` key `gw-changes`). When players should hear about an update, add an entry on top with a higher `v`.
 - State lives in `S` (plain JSON). The page saves and restores it through `window.claude.hot` when hosted on claude.ai;
   it also autosaves to `localStorage` (`save`/`loadSave`, key `gw-save`) and resumes from there on reload.
 
