@@ -761,17 +761,23 @@ async function goHome(){const c=owned(S.me).find(i=>PROV[i][7])??owned(S.me)[0];
   for(let k=1;k<=N;k++){const t=k/N,e=t*(2-t);vb.x=x0+(tx-x0)*e;vb.y=y0+(ty-y0)*e;setVB();await new Promise(r=>setTimeout(r,N>1?22:0))}}
 function centerOn(i){const[x,y]=M.site[i];vb.x=x-vb.w/2;vb.y=y-vb.h/2;setVB()}
 function ensureVisible(i){const[x,y]=M.site[i],mx=vb.w*.15,my=vb.h*.18;if(x<vb.x+mx||x>vb.x+vb.w-mx||y<vb.y+my||y>vb.y+vb.h-my)centerOn(i)}
-const ptr=new Map();let down=null,moved=false,pinch=0;
-svg.addEventListener('pointerdown',e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);tip.style.display='none';if(ptr.size===1){down={x:e.clientX,y:e.clientY,vx:vb.x,vy:vb.y,i:e.target.closest('[data-i]')?.dataset.i};moved=false}
-  else if(ptr.size===2){const[a,b]=[...ptr.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);moved=true}});
+// Fingers (or the mouse) on the map. `down` is where the current drag started; `pinch` the last distance and midpoint of two fingers.
+const ptr=new Map();let down=null,moved=false,pinch=null;
+const twoFingers=()=>{const[a,b]=[...ptr.values()];return{d:Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1])),x:(a[0]+b[0])/2,y:(a[1]+b[1])/2}};
+// Whenever a finger is added or lifted, start over from the current view, or the map would jump back to where an older drag began.
+function regrip(){pinch=ptr.size===2?twoFingers():null;down=null;if(ptr.size===1){const[x,y]=[...ptr.values()][0];down={x,y,vx:vb.x,vy:vb.y}}}
+svg.addEventListener('pointerdown',e=>{if(e.isPrimary)ptr.clear(); // first finger: forget any whose release the browser never reported
+  ptr.set(e.pointerId,[e.clientX,e.clientY]);tip.style.display='none';regrip();
+  if(ptr.size===1){down.i=e.target.closest('[data-i]')?.dataset.i;moved=false}else moved=true});
 svg.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId)){if(e.pointerType==='mouse')showTip(e);return}ptr.set(e.pointerId,[e.clientX,e.clientY]);
-  if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoomAt(pinch/d,(a[0]+b[0])/2,(a[1]+b[1])/2);pinch=d;return}
+  if(pinch){const n=twoFingers(),r=svg.getBoundingClientRect(),sc=Math.max(vb.w/r.width,vb.h/r.height);
+    vb.x-=(n.x-pinch.x)*sc;vb.y-=(n.y-pinch.y)*sc;zoomAt(pinch.d/n.d,n.x,n.y);pinch=n;return}
   if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(!moved&&Math.hypot(dx,dy)<7)return;
   if(!moved){moved=true;svg.setPointerCapture(e.pointerId);svg.classList.add('drag')}
   const r=svg.getBoundingClientRect(),sc=Math.max(vb.w/r.width,vb.h/r.height);vb.x=down.vx-dx*sc;vb.y=down.vy-dy*sc;setVB()});
-const up=e=>{ptr.delete(e.pointerId);svg.classList.remove('drag');if(ptr.size<2)pinch=0;
-  if(ptr.size===0){if(down&&!moved&&down.i!==undefined)clickProv(+down.i);down=null}};
-svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',e=>{ptr.delete(e.pointerId);down=null});
+const lift=e=>{if(!ptr.delete(e.pointerId))return;svg.classList.remove('drag');const i=down?.i;regrip();
+  if(e.type==='pointerup'&&!ptr.size&&!moved&&i!==undefined)clickProv(+i)};
+svg.addEventListener('pointerup',lift);svg.addEventListener('pointercancel',lift);
 svg.addEventListener('pointerleave',()=>tip.style.display='none');
 svg.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.15:1/1.15,e.clientX,e.clientY)},{passive:false});
 // Block browser zoom of the page itself; iOS Safari ignores user-scalable=no, so cancel its pinch gestures too.
@@ -819,7 +825,7 @@ const CHANGES=[
   ['Russia is weaker','Its troops fight a little worse, and Brusilov Offensive gives +25% attack instead of +40%.'],
   ['The Vatican is stronger','In War of Faiths it now earns +25% income instead of +20%.'],
   ['iPad and phone','The page no longer scrolls or zooms by accident, and the map and panel always fit on the screen. The panel is now always visible.'],
-  ['Map zoom','Zooming all the way out now shows the whole map, centred, instead of drifting towards Britain.']]}];
+  ['Map zoom','Zooming all the way out now shows the whole map, centred, instead of drifting towards Britain. Pinching on a touchscreen no longer makes the map jump.']]}];
 const NEWSKEY='gw-changes';
 function showChanges(){$('newsList').innerHTML=CHANGES.map(c=>`<h3>${c.d}</h3><ul>${c.l.map(([t,s])=>`<li><b>${t}:</b> ${s}</li>`).join('')}</ul>`).join('');$('newsOv').hidden=false}
 function changesOnce(){let seen=0;try{seen=+localStorage.getItem(NEWSKEY)||0}catch(e){}if(seen<CHANGES[0].v)showChanges()}
